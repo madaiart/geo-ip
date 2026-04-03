@@ -1,0 +1,304 @@
+Create a **Node.js CLI tool** named **proxy-checker**.
+
+## Goal
+
+Build a lean v1 CLI that reads entries from CSV/TXT and performs **direct Geo.ipify Country API lookups from the local machine**.
+
+This tool is now **geo-only by default**.
+
+- Do not test connectivity through proxies
+- Do not tunnel requests through proxy hosts
+- Do not use an IP-check endpoint through proxies
+
+Use Node.js native libraries whenever possible.
+
+---
+
+## Lean v1 scope
+
+### Include
+
+* CSV input
+* TXT grouped input
+* normalize `host:port` entries
+* DNS resolve host when needed
+* direct Geo.ipify Country API lookup using resolved IP
+* concurrency with a simple worker pool
+* simple retries for Geo API (`429` and selected `5xx`)
+* rate limit Geo requests
+* full CSV output
+* minimal CSV output
+* `.env` support
+* basic logs
+* tests for parsing + status normalization + Geo response parsing
+
+### Do NOT include
+
+* proxy CONNECT tunneling
+* proxy authentication flow
+* SOCKS support
+* web server / CGI
+* JSON output
+* DB/UI
+* over-engineered abstractions
+
+Keep it simple and reliable.
+
+---
+
+## Runtime requirements
+
+Use modern Node.js and built-ins as much as possible:
+
+* `fs`
+* `path`
+* `dns/promises`
+* `https`
+* `url`
+* `timers/promises`
+
+Allowed small dependency:
+
+* `dotenv`
+
+---
+
+## Input formats
+
+### CSV
+
+Supported forms:
+
+```csv
+hostport
+1.2.3.4:8080
+```
+
+```csv
+hostport,scheme,label
+1.2.3.4:8080,http,FIRST
+```
+
+```csv
+hostport,scheme,label,username,password
+1.2.3.4:8080,http,FIRST,user,pass
+```
+
+Notes:
+
+* For geo-only mode, username/password are accepted but not used
+* `scheme` defaults to `http`
+* validate `host:port`
+
+### TXT grouped input
+
+```text
+FIRST
+8.8.8.8:9999
+8.8.4.4:8080
+
+SECOND
+33.3.3.33:333
+```
+
+Rules:
+
+* non-empty non-`host:port` line = current label
+* `host:port` line = data row
+* blank lines ignored
+* rows before any label use `UNGROUPED`
+
+---
+
+## Geo lookup flow (default path)
+
+For each valid entry:
+
+1. Parse host/port
+2. Resolve host to IP when host is not already an IP
+3. Call Geo.ipify Country API directly from local machine:
+
+```text
+https://geo.ipify.org/api/v2/country?apiKey=API_KEY&ipAddress=RESOLVED_IP
+```
+
+4. Parse response fields
+5. Write result row
+
+`exit_ip` should be set to the resolved IP in this mode.
+
+---
+
+## Geo.ipify integration
+
+API endpoint:
+
+```text
+https://geo.ipify.org/api/v2/country
+```
+
+Required env:
+
+```text
+GEO_IPIFY_API_KEY
+```
+
+Optional query params:
+
+* `reverseIp=0|1` default `0`
+* `escapedUnicode=0|1` default `1`
+
+Parse fields:
+
+* `ip`
+* `location.country`
+* `location.region`
+* `location.timezone`
+* `isp`
+* `as.asn`
+* `as.name`
+* `as.route`
+* `as.domain`
+* `as.type`
+* `domains` (optional)
+
+`city` remains empty for this API.
+
+---
+
+## Concurrency and limits
+
+* default concurrency: `20`
+* request timeout: `12s`
+* Geo retries for `429` and selected `5xx`
+* default Geo limiter: `50 req/sec`
+
+---
+
+## Outputs
+
+Write:
+
+* `results.csv`
+* `results_minimal.csv`
+
+### Full fields
+
+```text
+input
+label
+scheme
+host
+port
+resolved_ip
+exit_ip
+geo_ip
+country
+region
+city
+timezone
+isp
+asn
+as_name
+as_route
+as_domain
+as_type
+domains
+connect_ok
+geo_lookup_ok
+latency_ms
+http_status_code
+status
+error
+```
+
+### Minimal fields
+
+```text
+input,country,region,city,latency_ms,status
+```
+
+---
+
+## Status values
+
+Use normalized statuses:
+
+```text
+ok
+timeout
+connect_failed
+geo_failed
+invalid_input
+auth_required
+unauthorized
+throttled
+unknown
+```
+
+In geo-only mode, `auth_required` and `unauthorized` are reserved but typically not used.
+
+---
+
+## Environment config
+
+Create `.env.example` and support `.env`:
+
+```env
+GEO_IPIFY_API_KEY=
+DEFAULT_CONCURRENCY=20
+DEFAULT_TIMEOUT_MS=12000
+GEO_REVERSE_IP=0
+GEO_ESCAPED_UNICODE=1
+GEO_RPS_LIMIT=50
+LOG_LEVEL=debug
+```
+
+Priority:
+
+1. CLI flags
+2. environment
+3. defaults
+
+---
+
+## CLI flags
+
+Support:
+
+```text
+--input
+--output-dir
+--concurrency
+--timeout-ms
+--retries
+--geo-reverse-ip
+--geo-escaped-unicode
+--geo-rps-limit
+--skip-geo
+--geo-only
+```
+
+`--geo-only` should default to enabled behavior.
+
+---
+
+## Logging
+
+At debug level log:
+
+* input file detected
+* parsed entries count
+* each row geo start/end
+* Geo retries
+* output files written
+
+---
+
+## Deliverables
+
+1. working Node CLI project
+2. source files
+3. `.env.example`
+4. sample input files
+5. sample output files
